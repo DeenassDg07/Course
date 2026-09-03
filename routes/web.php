@@ -1,47 +1,65 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\AdminCourseController;
+use App\Http\Controllers\AdminDashboardController;
+use App\Http\Controllers\AdminUserController;
+use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CourseController;
-use App\Http\Controllers\LessonController;
-use App\Http\Controllers\EnrollmentController;
-use App\Http\Controllers\QuizController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\AdminController;
+use App\Http\Controllers\InstructorCourseController;
+use App\Http\Controllers\InstructorDashboardController;
+use App\Http\Controllers\InstructorLessonController;
+use App\Http\Controllers\InstructorQuestionController;
+use App\Http\Controllers\InstructorQuizController;
+use App\Http\Controllers\LessonController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\QuizController;
+use App\Http\Controllers\StudentCourseController;
+use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return redirect()->route('courses.index');
+Route::get('/', [CourseController::class, 'index'])->name('courses.index');
+Route::get('/courses/{course:slug}', [CourseController::class, 'show'])->name('courses.show');
+
+Route::middleware('guest')->group(function () {
+    Route::get('/register', [RegisterController::class, 'showRegistrationForm'])->name('register');
+    Route::post('/register', [RegisterController::class, 'register']);
+    Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');
+    Route::post('/login', [LoginController::class, 'login']);
 });
 
-Route::get('/courses', [CourseController::class, 'index'])->name('courses.index');
-
-Route::middleware(['auth'])->group(function () {
+Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
-    
-    // Курсы
-    Route::resource('courses', CourseController::class)->except(['index', 'show']);
-    Route::get('/courses/{course}', [CourseController::class, 'show'])->name('courses.show');
-    
-    // Уроки (вложенный CRUD)
-    Route::resource('courses.lessons', LessonController::class);
-    
-    // Запись на курсы
-    Route::post('/courses/{course}/enroll', [EnrollmentController::class, 'enroll'])->name('courses.enroll');
-    Route::get('/my-courses', [EnrollmentController::class, 'myCourses'])->name('enrollments.my-courses');
-    Route::post('/courses/{course}/progress', [EnrollmentController::class, 'updateProgress'])->name('courses.progress');
-    
-    // Тесты
-    Route::get('/lessons/{lesson}/quiz/create', [QuizController::class, 'create'])->name('quizzes.create');
-    Route::post('/lessons/{lesson}/quiz', [QuizController::class, 'store'])->name('quizzes.store');
-    Route::get('/quizzes/{quiz}/take', [QuizController::class, 'take'])->name('quizzes.take');
-    Route::post('/quizzes/{quiz}/submit', [QuizController::class, 'submit'])->name('quizzes.submit');
-    
-    // Админка
-    Route::middleware(['admin'])->prefix('admin')->name('admin.')->group(function () {
-        Route::get('/users', [AdminController::class, 'users'])->name('users');
-        Route::get('/users/{user}/edit', [AdminController::class, 'editUser'])->name('users.edit');
-        Route::put('/users/{user}', [AdminController::class, 'updateUser'])->name('users.update');
-        Route::delete('/users/{user}', [AdminController::class, 'deleteUser'])->name('users.delete');
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
+    Route::post('/courses/{course:slug}/enroll', [CourseController::class, 'enroll'])->name('courses.enroll');
+    Route::post('/courses/{course:slug}/rate', [CourseController::class, 'rate'])->name('courses.rate');
+
+    Route::prefix('my-courses')->name('my-courses.')->group(function () {
+        Route::get('/', [StudentCourseController::class, 'index'])->name('index');
+        Route::get('/{course:slug}', [StudentCourseController::class, 'show'])->name('show');
+        Route::get('/{course:slug}/lessons/{lesson}', [LessonController::class, 'show'])->name('lessons.show');
+        Route::post('/{course:slug}/lessons/{lesson}/complete', [LessonController::class, 'complete'])->name('lessons.complete');
+        Route::get('/{course:slug}/quizzes/{quiz}', [QuizController::class, 'take'])->name('quizzes.take');
+        Route::post('/{course:slug}/quizzes/{quiz}/submit', [QuizController::class, 'submit'])->name('quizzes.submit');
+        Route::get('/{course:slug}/quizzes/{quiz}/results/{result}', [QuizController::class, 'result'])->name('quizzes.result');
+    });
+
+    Route::prefix('instructor')->name('instructor.')->middleware('can:be-instructor')->group(function () {
+        Route::get('dashboard', [InstructorDashboardController::class, 'index'])->name('dashboard');
+        Route::get('courses/{course:slug}/students', [InstructorCourseController::class, 'students'])->name('courses.students');
+        Route::resource('courses', InstructorCourseController::class)->parameters(['courses' => 'course']);
+        Route::resource('courses.lessons', InstructorLessonController::class)->scoped();
+        Route::resource('lessons.quizzes', InstructorQuizController::class)->scoped();
+        Route::resource('quizzes.questions', InstructorQuestionController::class)->scoped();
+    });
+
+    Route::prefix('admin')->name('admin.')->middleware('can:access-admin-panel')->group(function () {
+        Route::get('dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
+        Route::resource('users', AdminUserController::class)->only(['index', 'update', 'destroy']);
+        Route::resource('categories', CategoryController::class)->except(['show']);
+        Route::patch('courses/{course:slug}/toggle-publish', [AdminCourseController::class, 'togglePublish'])->name('courses.publish');
     });
 });
-
-require __DIR__.'/auth.php';

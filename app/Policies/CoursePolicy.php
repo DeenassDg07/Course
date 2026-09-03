@@ -7,18 +7,29 @@ use App\Models\User;
 
 class CoursePolicy
 {
-    public function create(User $user)
+    public function view(?User $user, Course $course): bool
     {
-        return $user->isTeacher() || $user->isAdmin();
+        return $course->is_published
+            || ($user && ($user->isAdmin() || $course->instructor_id === $user->id));
     }
 
-    public function update(User $user, Course $course)
+    public function create(User $user): bool
     {
-        return $user->id === $course->teacher_id || $user->isAdmin();
+        return $user->isInstructor();
     }
 
-    public function delete(User $user, Course $course)
+    public function update(User $user, Course $course): bool
     {
-        return $user->id === $course->teacher_id || $user->isAdmin();
+        return $user->isAdmin() || $course->instructor_id === $user->id;
+    }
+
+    public function delete(User $user, Course $course): bool
+    {
+        return $this->update($user, $course);
+    }
+
+    public function enroll(User $user, Course $course): bool
+    {
+        return $user->isStudent() && $course->is_published && ! $course->isEnrolledBy($user);
     }
 }

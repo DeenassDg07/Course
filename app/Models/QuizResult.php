@@ -2,33 +2,28 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class QuizResult extends Model
 {
-    use HasFactory;
+    protected $fillable = ['user_id', 'quiz_id', 'score', 'passed', 'taken_at'];
 
-    protected $fillable = [
-        'student_id',
-        'quiz_id',
-        'score',
-        'passed',
-        'answers',
-    ];
+    protected $casts = ['passed' => 'boolean', 'taken_at' => 'datetime'];
 
-    protected $casts = [
-        'answers' => 'array',
-        'passed' => 'boolean',
-    ];
-
-    public function student()
+    public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'student_id');
+        return $this->belongsTo(User::class);
     }
 
-    public function quiz()
+    public function quiz(): BelongsTo
     {
         return $this->belongsTo(Quiz::class);
+    }
+
+    public function answers(): HasMany
+    {
+        return $this->hasMany(QuizResultAnswer::class);
     }
 }

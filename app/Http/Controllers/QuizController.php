@@ -2,78 +2,91 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Lesson;
+use App\Models\Course;
 use App\Models\Quiz;
-use App\Models\Question;
 use App\Models\QuizResult;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class QuizController extends Controller
 {
-    public function create(Lesson $lesson)
+    public function take(Course $course, Quiz $quiz)
     {
-        return view('quizzes.create', compact('lesson'));
+        $this->guardNestedQuiz($course, $quiz);
+        $this->authorize('take', $quiz);
+        $quiz->load('questions.answers');
+
+        return view('quizzes.take', compact('course', 'quiz'));
     }
 
-    public function store(Request $request, Lesson $lesson)
+    public function submit(Request $request, Course $course, Quiz $quiz)
     {
-        $validated = $request->validate([
-            'title' => 'required|string|max:255',
-            'passing_score' => 'required|integer|min:0|max:100',
-            'questions' => 'required|array|min:1',
-            'questions.*.question_text' => 'required|string',
-            'questions.*.options' => 'required|array|min:2',
-            'questions.*.correct_answer' => 'required|string',
-        ]);
+        $this->guardNestedQuiz($course, $quiz);
+        $this->authorize('take', $quiz);
+        $quiz->load('questions.answers');
 
-        $quiz = Quiz::create([
-            'lesson_id' => $lesson->id,
-            'title' => $validated['title'],
-            'passing_score' => $validated['passing_score'],
-        ]);
+        $data = $request->validate([
+            'answers' => 'required|array',
+            'answers.*' => 'array|min:1',
+            'answers.*.*' => 'integer',
+        ], ['answers.required' => 'Ответьте хотя бы на один вопрос.']);
 
-        foreach ($validated['questions'] as $questionData) {
-            Question::create([
-                'quiz_id' => $quiz->id,
-                'question_text' => $questionData['question_text'],
-                'options' => $questionData['options'],
-                'correct_answer' => $questionData['correct_answer'],
-            ]);
-        }
-
-        return redirect()->route('courses.lessons.show', [$lesson->course, $lesson])
-                        ->with('success', 'Тест создан!');
-    }
-
-    public function take(Quiz $quiz)
-    {
-        $quiz->load('questions');
-        return view('quizzes.take', compact('quiz'));
-    }
-
-    public function submit(Request $request, Quiz $quiz)
-    {
-        $answers = $request->input('answers', []);
-        $questions = $quiz->questions;
-        
         $correctCount = 0;
-        foreach ($questions as $question) {
-            if (isset($answers[$question->id]) && $answers[$question->id] === $question->correct_answer) {
-                $correctCount++;
-            }
+        $details = [];
+
+        foreach ($quiz->questions as $question) {
+            $allowed = $question->answers->pluck('id')->all();
+            $chosen = array_values(array_intersect($data['answers'][$question->id] ?? [], $allowed));
+            $correct = $question->answers->where('is_correct', true)->pluck('id')->all();
+            sort($chosen);
+            sort($correct);
+            $isCorrect = $chosen === $correct;
+            $correctCount += $isCorrect ? 1 : 0;
+            $details[] = compact('question', 'chosen', 'isCorrect');
         }
 
-        $score = $questions->count() > 0 ? round(($correctCount / $questions->count()) * 100) : 0;
-        $passed = $score >= $quiz->passing_score;
+        $score = $quiz->questions->count() > 0
+            ? (int) round($correctCount / $quiz->questions->count() * 100)
+            : 0;
 
-        $result = QuizResult::create([
-            'student_id' => auth()->id(),
-            'quiz_id' => $quiz->id,
-            'score' => $score,
-            'passed' => $passed,
-            'answers' => $answers,
-        ]);
+        $result = DB::transaction(function () use ($quiz, $score, $details) {
+            $result = QuizResult::create([
+                'user_id' => auth()->id(),
+                'quiz_id' => $quiz->id,
+                'score' => $score,
+                'passed' => $score >= $quiz->passing_score,
+                'taken_at' => now(),
+            ]);
 
-        return view('quizzes.result', compact('result', 'quiz'));
+            foreach ($details as $detail) {
+                $chosen = $detail['chosen'] ?: [null];
+                foreach ($chosen as $answerId) {
+                    $result->answers()->create([
+                        'question_id' => $detail['question']->id,
+                        'answer_id' => $answerId,
+                        'is_correct' => $detail['isCorrect'],
+                    ]);
+                }
+            }
+
+            return $result;
+        });
+
+        return redirect()->route('my-courses.quizzes.result', [$course, $quiz, $result]);
+    }
+
+    public function result(Course $course, Quiz $quiz, QuizResult $result)
+    {
+        $this->guardNestedQuiz($course, $quiz);
+        abort_unless($result->quiz_id === $quiz->id, 404);
+        $this->authorize('view', $result);
+        $result->load(['answers.answer', 'answers.question.answers', 'quiz']);
+
+        return view('quizzes.result', compact('course', 'quiz', 'result'));
+    }
+
+    private function guardNestedQuiz(Course $course, Quiz $quiz): void
+    {
+        abort_unless($quiz->lesson()->where('course_id', $course->id)->exists(), 404);
     }
 }
