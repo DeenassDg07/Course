@@ -4,78 +4,77 @@ namespace App\Http\Controllers;
 
 use App\Models\Course;
 use App\Models\Lesson;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
+use App\Models\LessonProgress;
 
 class LessonController extends Controller
 {
-    public function index(Course $course)
-    {
-        $lessons = $course->lessons()->orderBy('order')->get();
-        return view('lessons.index', compact('course', 'lessons'));
-    }
-
-    public function create(Course $course)
-    {
-        Gate::authorize('update', $course);
-        return view('lessons.create', compact('course'));
-    }
-
-    public function store(Request $request, Course $course)
-    {
-        Gate::authorize('update', $course);
-
-        $validated = $request->validate([
-            'title' => 'required|string|max:255',
-            'content' => 'nullable|string',
-            'video_url' => 'nullable|url',
-            'order' => 'required|integer|min:0',
-        ]);
-
-        $validated['course_id'] = $course->id;
-        Lesson::create($validated);
-
-        return redirect()->route('courses.lessons.index', $course)
-                        ->with('success', 'Урок добавлен!');
-    }
-
     public function show(Course $course, Lesson $lesson)
     {
-        Gate::authorize('view', $lesson);
-        $lesson->load('quiz');
-        
-        return view('lessons.show', compact('course', 'lesson'));
+        $this->guardNestedLesson($course, $lesson);
+        $this->authorize('view', $lesson);
+        $this->ensurePreviousLessonCompleted($course, $lesson);
+
+        $lesson->load('quizzes');
+        $isCompleted = LessonProgress::where('user_id', auth()->id())
+            ->where('lesson_id', $lesson->id)
+            ->where('completed', true)
+            ->exists();
+
+        return view('lessons.show', compact('course', 'lesson', 'isCompleted'));
     }
 
-    public function edit(Course $course, Lesson $lesson)
+    public function complete(Course $course, Lesson $lesson)
     {
-        Gate::authorize('update', $course);
-        return view('lessons.edit', compact('course', 'lesson'));
+        $this->guardNestedLesson($course, $lesson);
+        $this->authorize('view', $lesson);
+        abort_unless($course->isEnrolledBy(auth()->user()), 403);
+        $this->ensurePreviousLessonCompleted($course, $lesson);
+
+        LessonProgress::updateOrCreate(
+            ['user_id' => auth()->id(), 'lesson_id' => $lesson->id],
+            ['completed' => true, 'completed_at' => now()]
+        );
+
+        $this->updateCourseProgress($course);
+
+        return redirect()->route('my-courses.show', $course)
+            ->with('success', 'Урок отмечен как пройденный.');
     }
 
-    public function update(Request $request, Course $course, Lesson $lesson)
+    private function guardNestedLesson(Course $course, Lesson $lesson): void
     {
-        Gate::authorize('update', $course);
+        abort_unless($lesson->course_id === $course->id, 404);
+    }
 
-        $validated = $request->validate([
-            'title' => 'required|string|max:255',
-            'content' => 'nullable|string',
-            'video_url' => 'nullable|url',
-            'order' => 'required|integer|min:0',
+    private function ensurePreviousLessonCompleted(Course $course, Lesson $lesson): void
+    {
+        if (! auth()->user()->isStudent()) {
+            return;
+        }
+
+        $previous = $course->lessons()->where('position', '<', $lesson->position)->orderByDesc('position')->first();
+
+        if ($previous) {
+            $done = LessonProgress::where('user_id', auth()->id())
+                ->where('lesson_id', $previous->id)
+                ->where('completed', true)
+                ->exists();
+            abort_unless($done, 403, 'Сначала завершите предыдущий урок.');
+        }
+    }
+
+    private function updateCourseProgress(Course $course): void
+    {
+        $total = $course->lessons()->count();
+        $completed = LessonProgress::where('user_id', auth()->id())
+            ->where('completed', true)
+            ->whereIn('lesson_id', $course->lessons()->select('id'))
+            ->count();
+        $progress = $total > 0 ? (int) round($completed / $total * 100) : 0;
+
+        $course->students()->updateExistingPivot(auth()->id(), [
+            'progress' => $progress,
+            'completed_at' => $progress === 100 ? now() : null,
         ]);
-
-        $lesson->update($validated);
-
-        return redirect()->route('courses.lessons.show', [$course, $lesson])
-                        ->with('success', 'Урок обновлен!');
-    }
-
-    public function destroy(Course $course, Lesson $lesson)
-    {
-        Gate::authorize('update', $course);
-        $lesson->delete();
-
-        return redirect()->route('courses.lessons.index', $course)
-                        ->with('success', 'Урок удален!');
     }
 }

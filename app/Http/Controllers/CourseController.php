@@ -2,83 +2,65 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Category;
 use App\Models\Course;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 
 class CourseController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $courses = Course::with('teacher')->latest()->paginate(12);
-        return view('courses.index', compact('courses'));
-    }
+        $courses = Course::query()
+            ->where('is_published', true)
+            ->with(['category', 'instructor'])
+            ->withCount('lessons')
+            ->when($request->filled('category'), fn ($query) => $query->where('category_id', $request->integer('category')))
+            ->when($request->filled('difficulty'), fn ($query) => $query->where('difficulty', $request->input('difficulty')))
+            ->when($request->filled('search'), function ($query) use ($request) {
+                $search = '%'.$request->input('search').'%';
+                $query->where(fn ($nested) => $nested
+                    ->where('title', 'like', $search)
+                    ->orWhere('description', 'like', $search));
+            })
+            ->latest()
+            ->paginate(9)
+            ->withQueryString();
 
-    public function create()
-    {
-        Gate::authorize('create', Course::class);
-        return view('courses.create');
-    }
+        $categories = Category::orderBy('name')->get();
 
-    public function store(Request $request)
-    {
-        Gate::authorize('create', Course::class);
-
-        $validated = $request->validate([
-            'title' => 'required|string|max:255',
-            'description' => 'required|string',
-            'cover_image' => 'nullable|image|max:2048',
-        ]);
-
-        if ($request->hasFile('cover_image')) {
-            $validated['cover_image'] = $request->file('cover_image')->store('courses', 'public');
-        }
-
-        $validated['teacher_id'] = auth()->id();
-
-        Course::create($validated);
-
-        return redirect()->route('courses.index')->with('success', 'Курс успешно создан!');
+        return view('courses.index', compact('courses', 'categories'));
     }
 
     public function show(Course $course)
     {
-        $course->load(['teacher', 'lessons', 'students']);
-        $isEnrolled = auth()->check() && $course->students->contains(auth()->id());
-        
-        return view('courses.show', compact('course', 'isEnrolled'));
+        $this->authorize('view', $course);
+        $course->load(['category', 'instructor', 'lessons.quizzes']);
+        $course->loadAvg('ratings', 'rating')->loadCount('ratings');
+
+        return view('courses.show', compact('course'));
     }
 
-    public function edit(Course $course)
+    public function rate(Request $request, Course $course)
     {
-        Gate::authorize('update', $course);
-        return view('courses.edit', compact('course'));
+        $data = $request->validate(['rating' => 'required|integer|min:1|max:5']);
+        $user = auth()->user();
+        abort_unless($user->isStudent() && $course->isEnrolledBy($user) && $course->progressFor($user) === 100, 403);
+
+        $course->ratings()->updateOrCreate(['user_id' => $user->id], ['rating' => $data['rating']]);
+
+        return back()->with('success', 'Спасибо! Оценка курса сохранена.');
     }
 
-    public function update(Request $request, Course $course)
+    public function enroll(Course $course)
     {
-        Gate::authorize('update', $course);
+        $this->authorize('enroll', $course);
 
-        $validated = $request->validate([
-            'title' => 'required|string|max:255',
-            'description' => 'required|string',
-            'cover_image' => 'nullable|image|max:2048',
+        $course->students()->attach(auth()->id(), [
+            'progress' => 0,
+            'enrolled_at' => now(),
         ]);
 
-        if ($request->hasFile('cover_image')) {
-            $validated['cover_image'] = $request->file('cover_image')->store('courses', 'public');
-        }
-
-        $course->update($validated);
-
-        return redirect()->route('courses.show', $course)->with('success', 'Курс обновлен!');
-    }
-
-    public function destroy(Course $course)
-    {
-        Gate::authorize('delete', $course);
-        $course->delete();
-
-        return redirect()->route('courses.index')->with('success', 'Курс удален!');
+        return redirect()->route('my-courses.show', $course)
+            ->with('success', 'Вы записались на курс. Можно начинать обучение.');
     }
 }

@@ -1,0 +1,6 @@
+@extends('layout')
+@section('title', 'Категории')
+@section('content')
+<div class="d-flex justify-content-between align-items-end mb-4"><div><a class="small" href="{{ route('admin.dashboard') }}">← Панель администратора</a><h1 class="h2 mt-2 mb-1">Категории</h1><p class="text-secondary mb-0">Разделы каталога курсов.</p></div><a class="btn btn-primary" href="{{ route('admin.categories.create') }}">Добавить категорию</a></div>
+<div class="panel p-4"><div class="table-responsive"><table class="table"><thead><tr><th>Название</th><th>Slug</th><th>Курсы</th><th></th></tr></thead><tbody>@forelse($categories as $category)<tr><td class="fw-semibold">{{ $category->name }}</td><td><code>{{ $category->slug }}</code></td><td>{{ $category->courses_count }}</td><td><div class="d-flex gap-1 justify-content-end"><a class="btn btn-sm btn-outline-primary" href="{{ route('admin.categories.edit', $category) }}">Изменить</a><form method="POST" action="{{ route('admin.categories.destroy', $category) }}" onsubmit="return confirm('Удалить категорию?')">@csrf @method('DELETE')<button class="btn btn-sm btn-outline-danger">Удалить</button></form></div></td></tr>@empty<tr><td colspan="4" class="text-center text-secondary py-4">Категорий пока нет.</td></tr>@endforelse</tbody></table></div>{{ $categories->links() }}</div>
+@endsection

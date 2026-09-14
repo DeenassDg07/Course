@@ -1,84 +1,22 @@
-@extends('layouts.app')
-
+@extends('layout')
 @section('title', $course->title)
-
 @section('content')
-<div class="row">
+<div class="row g-4">
     <div class="col-md-8">
-        <h1>{{ $course->title }}</h1>
-        <p class="text-muted">Преподаватель: {{ $course->teacher->name }}</p>
-        
-        @if($course->cover_image)
-            <img src="{{ asset('storage/' . $course->cover_image) }}" class="img-fluid mb-4" alt="{{ $course->title }}">
-        @endif
-        
-        <div class="card mb-4">
-            <div class="card-body">
-                <h5 class="card-title">Описание курса</h5>
-                <p>{{ $course->description }}</p>
-            </div>
+        <div class="panel overflow-hidden">
+            @if($course->cover_image)<img class="w-100" style="max-height:360px;object-fit:cover" src="{{ asset('storage/'.$course->cover_image) }}" alt="Обложка курса {{ $course->title }}">@endif
+            <div class="p-4"><div class="d-flex gap-2 flex-wrap mb-3"><span class="badge text-bg-{{ ['beginner'=>'success','intermediate'=>'warning','advanced'=>'danger'][$course->difficulty] }}">{{ ['beginner'=>'Начальный','intermediate'=>'Средний','advanced'=>'Продвинутый'][$course->difficulty] }}</span><span class="badge text-bg-light">{{ $course->category->name }}</span></div><h1 class="h2">{{ $course->title }}</h1><p class="text-secondary">Автор: {{ $course->instructor->name }} · Рейтинг: {{ $course->ratings_count ? number_format($course->ratings_avg_rating, 1) : 'нет оценок' }} @if($course->ratings_count) ({{ $course->ratings_count }}) @endif</p><div class="lesson-content">{{ $course->description }}</div></div>
         </div>
-
-        @auth
-            @if($isEnrolled)
-                <div class="card mb-4">
-                    <div class="card-body">
-                        <h5 class="card-title">Ваш прогресс</h5>
-                        @php
-                            $enrollment = $course->enrollments->where('student_id', auth()->id())->first();
-                            $progress = $enrollment ? $enrollment->progress : 0;
-                        @endphp
-                        <div class="progress mb-2" style="height: 25px;">
-                            <div class="progress-bar bg-success" role="progressbar" style="width: {{ $progress }}%">
-                                {{ $progress }}%
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            @endif
-        @endauth
+        <div class="panel p-4 mt-4"><h2 class="h4 mb-3">Программа курса</h2>
+            <div class="accordion" id="lessonsAccordion">@forelse($course->lessons as $lesson)<div class="accordion-item"><h3 class="accordion-header"><button class="accordion-button {{ $loop->first ? '' : 'collapsed' }}" type="button" data-bs-toggle="collapse" data-bs-target="#lesson{{ $lesson->id }}"><span class="me-2">{{ $lesson->position }}.</span>{{ $lesson->title }}</button></h3><div id="lesson{{ $lesson->id }}" class="accordion-collapse collapse {{ $loop->first ? 'show' : '' }}" data-bs-parent="#lessonsAccordion"><div class="accordion-body"><span class="badge text-bg-light">{{ $lesson->content_type === 'video' ? 'Видео' : 'Текст' }}</span>@if($lesson->quizzes->isNotEmpty())<span class="badge text-bg-primary">Тестов: {{ $lesson->quizzes->count() }}</span>@endif<p class="text-secondary mt-2 mb-0">Содержимое доступно после записи на курс.</p></div></div></div>@empty<p class="text-secondary mb-0">Программа пока формируется.</p>@endforelse</div>
+        </div>
     </div>
-
-    <div class="col-md-4">
+    <aside class="col-md-4"><div class="panel p-4 position-sticky" style="top:1rem"><h2 class="h5">Начать обучение</h2><p class="text-secondary">{{ $course->lessons->count() }} уроков · доступ после записи</p>
         @auth
-            @if(!$isEnrolled && auth()->user()->isStudent())
-                <form action="{{ route('courses.enroll', $course) }}" method="POST">
-                    @csrf
-                    <button type="submit" class="btn btn-success btn-lg w-100 mb-3">Записаться на курс</button>
-                </form>
-            @elseif($isEnrolled)
-                <div class="alert alert-success">Вы записаны на этот курс</div>
-            @endif
-
-            @can('update', $course)
-                <a href="{{ route('courses.edit', $course) }}" class="btn btn-warning w-100 mb-2">Редактировать курс</a>
-                <a href="{{ route('courses.lessons.index', $course) }}" class="btn btn-info w-100 mb-2">Управление уроками</a>
-                <form action="{{ route('courses.destroy', $course) }}" method="POST" onsubmit="return confirm('Удалить курс?')">
-                    @csrf
-                    @method('DELETE')
-                    <button type="submit" class="btn btn-danger w-100">Удалить курс</button>
-                </form>
-            @endcan
-        @else
-            <a href="{{ route('login') }}" class="btn btn-primary btn-lg w-100">Войдите, чтобы записаться</a>
-        @endauth
-    </div>
+            @if($course->isEnrolledBy(auth()->user()))<a class="btn btn-primary w-100" href="{{ route('my-courses.show', $course) }}">Продолжить курс</a>@if($course->progressFor(auth()->user()) === 100)<form class="mt-3" method="POST" action="{{ route('courses.rate', $course) }}">@csrf<label class="form-label" for="rating">Оцените курс</label><div class="input-group"><select class="form-select" id="rating" name="rating"><option value="5">5 — отлично</option><option value="4">4 — хорошо</option><option value="3">3 — нормально</option><option value="2">2 — слабо</option><option value="1">1 — плохо</option></select><button class="btn btn-outline-primary">Оценить</button></div></form>@endif
+            @elseif(auth()->user()->isStudent())<form method="POST" action="{{ route('courses.enroll', $course) }}">@csrf<button class="btn btn-primary w-100" type="submit">Записаться</button></form>
+            @else<p class="alert alert-info mb-0">Записываться на курсы могут студенты.</p>@endif
+        @else<a class="btn btn-primary w-100" href="{{ route('login') }}">Войти и записаться</a>@endauth
+    </div></aside>
 </div>
-
-@if($course->lessons->count() > 0)
-    <div class="row mt-4">
-        <div class="col-12">
-            <h3>Уроки курса</h3>
-            <div class="list-group">
-                @foreach($course->lessons as $lesson)
-                    <a href="{{ route('courses.lessons.show', [$course, $lesson]) }}" class="list-group-item list-group-item-action">
-                        <div class="d-flex w-100 justify-content-between">
-                            <h5 class="mb-1">{{ $lesson->order }}. {{ $lesson->title }}</h5>
-                        </div>
-                    </a>
-                @endforeach
-            </div>
-        </div>
-    </div>
-@endif
 @endsection

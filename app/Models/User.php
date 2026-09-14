@@ -1,22 +1,26 @@
 <?php
 
+// app/Models/User.php
+
 namespace App\Models;
 
-use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
     use HasFactory, Notifiable;
 
     protected $fillable = [
+        'login',
         'name',
         'email',
-        'password',
         'role',
+        'avatar',
+        'password',
     ];
 
     protected $hidden = [
@@ -25,40 +29,46 @@ class User extends Authenticatable
     ];
 
     protected $casts = [
-        'email_verified_at' => 'datetime',
+        'password' => 'hashed',
     ];
 
-    public function courses()
+    public function taughtCourses(): HasMany
     {
-        return $this->hasMany(Course::class, 'teacher_id');
+        return $this->hasMany(Course::class, 'instructor_id');
     }
 
-    public function enrollments()
+    public function courses(): BelongsToMany
     {
-        return $this->hasMany(Enrollment::class, 'student_id');
+        return $this->belongsToMany(Course::class)
+            ->withPivot(['progress', 'enrolled_at', 'completed_at']);
     }
 
-    public function enrolledCourses()
+    public function lessonProgress(): HasMany
     {
-        return $this->belongsToMany(Course::class, 'enrollments', 'student_id', 'course_id');
+        return $this->hasMany(LessonProgress::class);
     }
 
-    public function quizResults()
+    public function quizResults(): HasMany
     {
-        return $this->hasMany(QuizResult::class, 'student_id');
+        return $this->hasMany(QuizResult::class);
     }
 
-    public function isAdmin()
+    public function ratings(): HasMany
+    {
+        return $this->hasMany(Rating::class);
+    }
+
+    public function isAdmin(): bool
     {
         return $this->role === 'admin';
     }
 
-    public function isTeacher()
+    public function isInstructor(): bool
     {
-        return $this->role === 'teacher';
+        return in_array($this->role, ['admin', 'instructor'], true);
     }
 
-    public function isStudent()
+    public function isStudent(): bool
     {
         return $this->role === 'student';
     }

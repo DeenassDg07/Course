@@ -1,53 +1,11 @@
-@extends('layouts.app')
-
+@extends('layout')
 @section('title', $lesson->title)
-
 @section('content')
-<div class="row">
-    <div class="col-md-8">
-        <h1>{{ $lesson->title }}</h1>
-        <p class="text-muted">Курс: {{ $course->title }}</p>
-
-        @if($lesson->video_url)
-            <div class="ratio ratio-16x9 mb-4">
-                <iframe src="{{ $lesson->video_url }}" allowfullscreen></iframe>
-            </div>
-        @endif
-
-        <div class="card mb-4">
-            <div class="card-body">
-                <h5 class="card-title">Содержание урока</h5>
-                <div>{!! nl2br(e($lesson->content)) !!}</div>
-            </div>
-        </div>
-
-        @if($lesson->quiz)
-            <div class="card mb-4">
-                <div class="card-body">
-                    <h5 class="card-title">Тест к уроку</h5>
-                    <p>{{ $lesson->quiz->title }}</p>
-                    <a href="{{ route('quizzes.take', $lesson->quiz) }}" class="btn btn-primary">Пройти тест</a>
-                </div>
-            </div>
-        @endif
-    </div>
-
-    <div class="col-md-4">
-        @can('update', $course)
-            <a href="{{ route('courses.lessons.edit', [$course, $lesson]) }}" class="btn btn-warning w-100 mb-2">Редактировать урок</a>
-            
-            @if(!$lesson->quiz)
-                <a href="{{ route('quizzes.create', $lesson) }}" class="btn btn-success w-100 mb-2">Добавить тест</a>
-            @endif
-            
-            <form action="{{ route('courses.lessons.destroy', [$course, $lesson]) }}" method="POST" onsubmit="return confirm('Удалить урок?')">
-                @csrf
-                @method('DELETE')
-                <button type="submit" class="btn btn-danger w-100">Удалить урок</button>
-            </form>
-        @endcan
-
-        <a href="{{ route('courses.lessons.index', $course) }}" class="btn btn-secondary w-100 mt-2">Все уроки</a>
-    </div>
-</div>
+<nav aria-label="Навигация" class="mb-3"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="{{ route('my-courses.index') }}">Мои курсы</a></li><li class="breadcrumb-item"><a href="{{ route('my-courses.show', $course) }}">{{ $course->title }}</a></li><li class="breadcrumb-item active">{{ $lesson->title }}</li></ol></nav>
+<div class="row g-4"><div class="col-md-8"><article class="panel p-4"><div class="d-flex justify-content-between gap-3 mb-3"><div><p class="text-secondary mb-1">Урок {{ $lesson->position }}</p><h1 class="h2 mb-0">{{ $lesson->title }}</h1></div>@if($isCompleted)<span class="badge text-bg-success align-self-start">Пройден</span>@endif</div>
+@if($lesson->content_type === 'video' && $lesson->embedUrl())<iframe class="video-frame mb-4" src="{{ $lesson->embedUrl() }}" title="Видео урока" allowfullscreen></iframe>@endif
+@if($lesson->content)<div class="lesson-content">{{ $lesson->content }}</div>@endif
+</article>
+@if($lesson->quizzes->isNotEmpty())<div class="panel p-4 mt-4"><h2 class="h4">Тесты к уроку</h2><div class="list-group list-group-flush">@foreach($lesson->quizzes as $quiz)<div class="list-group-item px-0 d-flex justify-content-between align-items-center"><div><strong>{{ $quiz->title }}</strong><div class="small text-secondary">Проходной балл: {{ $quiz->passing_score }}%</div></div><a class="btn btn-outline-primary" href="{{ route('my-courses.quizzes.take', [$course, $quiz]) }}">Пройти тест</a></div>@endforeach</div></div>@endif
+</div><aside class="col-md-4"><div class="panel p-4 position-sticky" style="top:1rem"><h2 class="h5">Завершение урока</h2><p class="text-secondary">После изучения материала отметьте урок пройденным.</p>@if($isCompleted)<a class="btn btn-outline-primary w-100" href="{{ route('my-courses.show', $course) }}">К списку уроков</a>@else<form method="POST" action="{{ route('my-courses.lessons.complete', [$course, $lesson]) }}">@csrf<button class="btn btn-primary w-100" type="submit">Отметить пройденным</button></form>@endif</div></aside></div>
 @endsection

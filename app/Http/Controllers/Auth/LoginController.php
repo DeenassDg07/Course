@@ -15,19 +15,22 @@ class LoginController extends Controller
 
     public function login(Request $request)
     {
-        $credentials = $request->validate([
-            'email' => ['required', 'email'],
-            'password' => ['required'],
+        $data = $request->validate([
+            'login' => 'required|string',
+            'password' => 'required|string',
         ]);
 
-        if (Auth::attempt($credentials, $request->filled('remember'))) {
+        $field = filter_var($data['login'], FILTER_VALIDATE_EMAIL) ? 'email' : 'login';
+
+        if (Auth::attempt([$field => $data['login'], 'password' => $data['password']])) {
             $request->session()->regenerate();
-            return redirect()->intended('/dashboard');
+
+            return redirect()->intended(route('dashboard'));
         }
 
         return back()->withErrors([
-            'email' => 'Неверные учетные данные.',
-        ])->onlyInput('email');
+            'login' => 'Неверный логин, email или пароль.',
+        ])->onlyInput('login');
     }
 
     public function logout(Request $request)
@@ -35,6 +38,7 @@ class LoginController extends Controller
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
-        return redirect('/');
+
+        return redirect()->route('courses.index');
     }
 }
